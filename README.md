@@ -33,8 +33,18 @@ bash kat.sh help           # 全部命令
 
 ## 从旧版本升级
 
-- **v0.1.x（每个协议一个 `kat-<协议>.service`）**：先 `bash kat.sh update` 把内核升到 ≥ 0.9.0，再 `bash kat.sh migrate --dry-run` 预览、`bash kat.sh migrate` 迁移。迁移会备份旧文件，失败自动回滚，端口和凭据不变。不要用 install 重新安装覆盖。
-- 旧版的 `kat_manager.py`、`kat_config.py` 已删除，不再需要下载或保留。
+旧布局（v0.1.x：每个协议一个 `kat-<协议>.service`）存在时，`update` 会被拒绝，必须**先迁移、再升级内核**：
+
+- **已装内核是 0.8.4**：
+  ```bash
+  bash kat.sh migrate --dry-run   # 预览（脚本会临时下载 0.9.0 执行，不改动内核）
+  bash kat.sh migrate             # 迁移：备份旧文件，失败自动回滚，端口和凭据不变
+  bash kat.sh update              # 再把内核升到 0.9.0
+  ```
+- **已装内核低于 0.8.4**：新版无法直接迁移。请先用旧版 Kat-Manager v0.1.4（需要 python3）把内核升到 0.8.4：`curl -fsSL -o kat-v0.1.4.sh https://github.com/shui1iao/Kat-Manager/releases/download/v0.1.4/kat.sh && bash kat-v0.1.4.sh update --version 0.8.4`，然后按上面的步骤操作。
+- 不要用 install 重新安装覆盖旧布局。手工改过、旧版工具无法识别的布局不保证能自动迁移。
+
+旧版的 `kat_manager.py`、`kat_config.py` 已删除；只有上面「低于 0.8.4」的过渡步骤还需要旧版 v0.1.4。
 
 ## 测试 / 镜像用环境变量
 
