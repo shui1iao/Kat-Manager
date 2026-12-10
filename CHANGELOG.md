@@ -1,5 +1,13 @@
 # 更新日志
 
+## v0.2.0 (2026-12-10)
+
+- **管理功能迁入 Kat 内核**：安装、修改、卸载、查看、迁移、内核更新全部由 Kat-Server ≥ 0.9.0 内置的 `kat manage` 完成；`kat.sh` 只负责找到或下载内核（核对官方 `.sha256`）并转交参数。**不再需要 python3**。
+- **一进程 / 一配置**：整台机器一个 `kat.service`、一个 `/etc/kat/config.json`，所有协议都是其中的命名入站；增删改协议用热重载，不打断其它协议。
+- **同一协议可以装多个入站**：重复安装自动命名 `<协议>-2`、`-3`，也可用 `--name` 指定。
+- **旧布局迁移**：v0.1.x 的「一个协议一个服务」布局用 `kat manage migrate` 迁移，带备份和失败回滚。
+- 删除 `kat_manager.py`、`kat_config.py`、`scripts/pin-helpers.sh` 及其 Python 测试；新增 `tests/test_kat_sh.sh`。
+
 ## v0.1.4 (2026-11-28)
 
 - **配置契约与 `Kat-Server v0.8.4` 严格对齐**：

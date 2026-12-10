@@ -1,61 +1,76 @@
 #!/usr/bin/env bash
-# Kat-Manager —— Kat 内核统一管理脚本（SS / AnyTLS / Trojan / SOCKS5）
+# Kat-Manager —— Kat 服务端一键管理入口
 #
-#   bash kat.sh                      交互首页
-#   bash kat.sh install ss           一键安装（其余用法：bash kat.sh help）
-#   Development: curl -fsSL https://raw.githubusercontent.com/shui1iao/Kat-Manager/main/kat.sh | bash
-#   Distribution: the generated release wrapper pins a commit (not main).
+#   bash kat.sh                  交互首页
+#   bash kat.sh install ss       一键安装（其余用法：bash kat.sh help）
 #
-# A complete local checkout runs its own helpers. Otherwise (curl | bash,
-# bash <(curl ...), a single downloaded script) kat_manager.py and
-# kat_config.py are fetched from $KAT_MANAGER_BASE_URL and must match the
-# SHA256 pinned below (scripts/pin-helpers.sh refreshes these two lines).
-# A download/verification failure changes nothing.
+# 管理功能内置在 Kat 内核（Kat-Server ≥ 0.9.0 的 `kat manage`）里，本脚本只负责
+# 找到或下载内核，然后把全部参数原样交给 `kat manage`。不需要 python3。
+#
+#   - 本机 /usr/local/bin/kat 已支持 `kat manage`：直接使用它，不下载、不升级。
+#   - 否则：从 GitHub Release（shui1iao/Kat-Server）下载 latest（或 KAT_VERSION 指定的
+#     版本）到私有临时目录，核对同源 .sha256，再用这份临时内核执行 `kat manage`。
+#     首次安装时由 `kat manage` 自己把内核安装到 /usr/local/bin/kat；已有不支持
+#     manage 的旧内核时，可用 `bash kat.sh update` 升级。
+# 下载或校验失败时不做任何改动。
 set -Eeuo pipefail
 
-KAT_MANAGER_VERSION="0.1.4"
-# Filled with the full tagged commit ID only in a generated release wrapper.
-KAT_HELPER_REF=""
-KAT_HELPER_MANAGER_SHA256="432a1c7d406eba791eb0ff8265e0ceb7b9110b5fa71431381dee2a3b16b4025a"
-KAT_HELPER_CONFIG_SHA256="29fefcde2f27335c125a7b57d404bd3869045c4b3b0cca2761fe2bf41df4bf04"
+KAT_MANAGER_VERSION="0.2.0"
+KAT_BIN=/usr/local/bin/kat
+KAT_REPO=shui1iao/Kat-Server
 
-kat_src="${BASH_SOURCE[0]:-}"
-if [[ -z "$KAT_HELPER_REF" && -n "$kat_src" && -f "$kat_src" ]]; then
-	kat_dir=$(cd -- "$(dirname -- "$kat_src")" && pwd)
-	if [[ -f "$kat_dir/kat_manager.py" && -f "$kat_dir/kat_config.py" ]]; then
-		exec python3 "$kat_dir/kat_manager.py" "$@"
-	fi
-fi
-# Same error style as the helper: red ✖ only on a terminal without NO_COLOR.
 kat_err() {
 	if [[ -t 2 && -z "${NO_COLOR:-}" ]]; then printf '\033[0;31m✖\033[0m %s\n' "$*" >&2; else printf '✖ %s\n' "$*" >&2; fi
-}
-for kat_tool in python3 curl sha256sum mktemp; do
-	command -v "$kat_tool" >/dev/null 2>&1 || { kat_err "Kat-Manager 需要 $kat_tool；未做任何改动"; exit 1; }
-done
-if [[ -n "${KAT_MANAGER_BASE_URL:-}" ]]; then
-	kat_base=${KAT_MANAGER_BASE_URL%/}
-elif [[ $KAT_HELPER_REF =~ ^[0-9a-f]{40}$ ]]; then
-	kat_base="https://raw.githubusercontent.com/shui1iao/Kat-Manager/$KAT_HELPER_REF"
-elif [[ -z $KAT_HELPER_REF ]]; then
-	kat_base='https://raw.githubusercontent.com/shui1iao/Kat-Manager/main'
-else
-	kat_err '无效的发布 helper 提交 ID；未做任何改动'
 	exit 1
+}
+kat_manage_ok() { "$1" manage capabilities >/dev/null 2>&1; }
+
+if [[ ${1:-} == --manager-version ]]; then
+	echo "Kat-Manager $KAT_MANAGER_VERSION"
+	exit 0
 fi
-kat_tmp=$(mktemp -d)
-trap 'rm -rf "$kat_tmp"' EXIT
-for kat_item in "kat_manager.py:$KAT_HELPER_MANAGER_SHA256" "kat_config.py:$KAT_HELPER_CONFIG_SHA256"; do
-	kat_file=${kat_item%%:*}
-	if ! curl -fsSL --retry 2 --connect-timeout 15 -o "$kat_tmp/$kat_file" -- "$kat_base/$kat_file"; then
-		kat_err "下载 Kat-Manager 组件 $kat_file 失败；未做任何改动"
-		exit 1
-	fi
-	if [[ "$(sha256sum "$kat_tmp/$kat_file" | cut -d' ' -f1)" != "${kat_item#*:}" ]]; then
-		kat_err "Kat-Manager 组件 $kat_file 的 SHA256 与脚本内置值不符（脚本与仓库版本不一致？请重新获取 kat.sh）；未做任何改动"
-		exit 1
-	fi
+[[ $(uname -s) == Linux ]] || kat_err 'Kat 服务端只支持 Linux；未做任何改动'
+case $(uname -m) in x86_64 | amd64) ;; *) kat_err "Kat 服务端只提供 amd64 版本（当前 $(uname -m)）；未做任何改动" ;; esac
+[[ $EUID == 0 ]] || kat_err '请用 root 运行；未做任何改动'
+
+if [[ -x $KAT_BIN && ! -L $KAT_BIN ]] && kat_manage_ok "$KAT_BIN"; then
+	# stdin may be the piped script itself (curl | bash): prompts read /dev/tty.
+	exec "$KAT_BIN" manage "$@" </dev/null
+fi
+
+for kat_tool in curl sha256sum mktemp; do
+	command -v "$kat_tool" >/dev/null 2>&1 || kat_err "需要 $kat_tool；未做任何改动"
 done
-# stdin may be the piped script itself: every prompt reads /dev/tty instead.
-python3 "$kat_tmp/kat_manager.py" "$@" </dev/null
-exit $?
+kat_version=${KAT_VERSION:-}
+if [[ -z $kat_version ]]; then
+	kat_latest=$(curl -fsSL --retry 2 --connect-timeout 15 "${KAT_RELEASE_LATEST_URL:-https://api.github.com/repos/$KAT_REPO/releases/latest}") ||
+		kat_err '查询 Kat-Server 最新版本失败；未做任何改动'
+	kat_version=$(printf '%s' "$kat_latest" | grep -m1 -oE '"tag_name"[[:space:]]*:[[:space:]]*"v?[0-9]+\.[0-9]+\.[0-9]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+') || true
+fi
+kat_version=${kat_version#v}
+[[ $kat_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || kat_err "无效的 Kat 版本号：${kat_version:-空}；未做任何改动"
+
+kat_tmp=$(mktemp -d)
+trap 'rm -rf -- "$kat_tmp"' EXIT
+chmod 700 "$kat_tmp"
+kat_base=${KAT_RELEASE_BASE_URL:-https://github.com/$KAT_REPO/releases/download}
+kat_base=${kat_base%/}
+kat_asset="kat-$kat_version-linux-amd64"
+curl -fsSL --retry 2 --connect-timeout 15 -o "$kat_tmp/kat" -- "$kat_base/v$kat_version/$kat_asset" ||
+	kat_err "下载 $kat_asset 失败；未做任何改动"
+curl -fsSL --retry 2 --connect-timeout 15 -o "$kat_tmp/kat.sha256" -- "$kat_base/v$kat_version/$kat_asset.sha256" ||
+	kat_err "下载 $kat_asset.sha256 失败；未做任何改动"
+kat_want=$(head -c 256 "$kat_tmp/kat.sha256" | awk '{print tolower($1); exit}')
+[[ $kat_want =~ ^[0-9a-f]{64}$ ]] || kat_err '.sha256 文件格式无效；未做任何改动'
+kat_got=$(sha256sum "$kat_tmp/kat" | cut -d' ' -f1)
+[[ $kat_got == "$kat_want" ]] || kat_err "$kat_asset 的 SHA256 与官方 .sha256 不符；未做任何改动"
+chmod 700 "$kat_tmp/kat"
+kat_manage_ok "$kat_tmp/kat" || kat_err "Kat $kat_version 不包含内置管理功能（需要 Kat-Server ≥ 0.9.0）；未做任何改动"
+
+# Not exec: the EXIT trap must remove the temporary kernel afterwards.
+export KAT_MANAGE_SOURCE_SHA256=$kat_got
+set +e
+"$kat_tmp/kat" manage "$@" </dev/null
+kat_rc=$?
+set -e
+exit "$kat_rc"
